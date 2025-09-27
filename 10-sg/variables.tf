@@ -1,4 +1,4 @@
-variable "project_name" {
+variable "project" {
     default = "roboshop"
 }
 
@@ -6,10 +6,11 @@ variable "environment" {
     default = "dev"
 }
 
-variable "common_tags" {
-    default = {
-        Project = "roboshop"
-        Environment = "dev"
-        Terraform = "true"
-    }
+variable "bastion_sg_name" {
+    default = "bastion"
 }
+
+variable "bastion_sg_description" {
+    default = "created for bastion instance"
+}
+

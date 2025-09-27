@@ -1,97 +1,118 @@
 pipeline {
-    agent { label 'AGENT-1' }
+    agent {
+       label 'AGENT-1'
+    }
+    environment {
+        appVersion = '' 
+        REGION  =  "us-east-1" 
+        ACC_ID  = "888947293288" 
+        PROJECT = "roboshop"
+    }
     options {
-        disableConcurrentBuilds()
         timeout(time: 30, unit: 'MINUTES')
-        ansiColor('xterm')
+        disableConcurrentBuilds() 
+        ansiColor('xterm') 
     }
-    parameters{
-        choice(name: 'ACTION', choices: ['apply', 'destroy'], description: 'Pick something')
-    } 
+    /* parameters {
+        string(name: 'PERSON', defaultValue: 'Mr Jenkins', description: 'Who should I say hello to?')
+        text(name: 'BIOGRAPHY', defaultValue: '', description: 'Enter some information about the person')
+        booleanParam(name: 'TOGGLE', defaultValue: true, description: 'Toggle this value')
+        choice(name: 'CHOICE', choices: ['One', 'Two', 'Three'], description: 'Pick something')
+        password(name: 'PASSWORD', defaultValue: 'SECRET', description: 'Enter a password') 
+    } */
+    // Build
     stages {
-        stage('Init') {
+        stage('init') {
             steps {
-               script{
-                withAWS(region: 'us-east-1', credentials: 'aws-creds') {
-                    sh """
-                        cd 10-sg
-                        terraform init -reconfigure
-                        terraform plan
-                    """
+                script {
+                    withAWS(credentials: 'aws-creds', region: 'us-east-1') {
+                        sh """
+                            cd 10-sg
+                            terraform init -reconfigure
+                        """
+                    }
                 }
-                 
-               }
             }
         }
-        stage('Apply') {
-            /* input {
-                message "Should we continue?"
-                ok "Yes, we should."
-            } */
+
+        stage('plan') {
             steps {
-               script{
-                withAWS(region: 'us-east-1', credentials: 'aws-creds') {
-                    sh """
-                        cd 10-sg
-                        terraform apply -auto-approve
-                    """
+                script {
+                    withAWS(credentials: 'aws-creds', region: 'us-east-1') {
+                        sh """
+                            cd 10-sg
+                            terraform plan
+                        """
+                    }
                 }
-                 
-               }
             }
         }
-        stage('Parallel Stages') {
-            when { 
-                expression { params.ACTION == 'apply'}
+        stage('apply') {
+            steps {
+                script {
+                    withAWS(credentials: 'aws-creds', region: 'us-east-1') {
+                        sh """
+                            cd 10-sg
+                            terraform apply -auto-approve
+                        """
+                    }
+                }
             }
+        }
+        stage('Bastion EKS ACM ALB'){
             parallel {
-                stage('20-bastion') {    
+                stage('Trigger Bastion') {
                     steps {
-                        build job: '20-bastion', parameters: [string(name: 'ACTION', value: 'apply')], wait: false
+                        script {
+                            build job: '20-bastion'
+                              propagate: false // even sg fails vpc will not effected 
+                              wait: false // vpc will not wait for sg pipeline completion 
+                        }
                     }
                 }
-                stage('30-rds') {
+                 stage('Trigger EKS') {
                     steps {
-                        build job: '30-rds', parameters: [string(name: 'ACTION', value: 'apply')], wait: false
+                        script {
+                            build job: '80-eks'
+                              propagate: false // even sg fails vpc will not effected 
+                              wait: false // vpc will not wait for sg pipeline completion 
+                        }
                     }
                 }
-                stage('40-eks') {
+                 stage('Trigger ACM') {
                     steps {
-                        build job: '40-eks', parameters: [string(name: 'ACTION', value: 'apply')], wait: false
-                    }
-                }
-                stage('50-ecr') {
-                    steps {
-                        build job: '50-ecr', parameters: [string(name: 'ACTION', value: 'apply')], wait: false
-                    }
-                }
-            }
-        }
-        stage('Sequential') {
-            stages {
-                stage('60-acm') {
-                    steps {
-                        build job: '60-acm', parameters: [string(name: 'ACTION', value: 'apply')], wait: false
-                    }
-                }
-                stage('70-ingress-alb') {
-                    steps {
-                        build job: '70-ingress-alb', parameters: [string(name: 'ACTION', value: 'apply')], wait: false
+                        script {
+                            build job: '60-acm'
+                              propagate: false // even sg fails vpc will not effected 
+                              wait: false // vpc will not wait for sg pipeline completion 
+                        }
                     }
                 }
             }
         }
+        stage('Trigger ALB') {
+            steps {
+                script {
+                  build job: '70-frontend-alb'
+                  propagate: false // even sg fails vpc will not effected 
+                  wait: false // vpc will not wait for sg pipeline completion 
+                }
+            }
+        }
+                 
+        
     }
+
     post { 
         always { 
             echo 'I will always say Hello again!'
             deleteDir()
         }
-        failure { 
-            echo 'I will run when pipeline is failed'
-        }
         success { 
-            echo 'I will run when pipeline is success'
+            echo 'Hello Success'
+        }
+        failure { 
+            echo 'Hello Failure'
         }
     }
 }
